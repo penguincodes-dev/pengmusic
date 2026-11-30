@@ -31,21 +31,30 @@ is_shuffled = False
 def toggle_shuffle(media, track_label):
     global shuffled_index
     global is_shuffled
-
+    global current_index
     is_shuffled = not is_shuffled
 
     if is_shuffled:
-        media.pause()
-        media.setSource(QUrl())
-        shuffle_library()
+        shuffle_library(media)
         shuffled_index = 0
-        random_songs(media, track_label)
+    else: 
+        if not media.source().isEmpty():
+            current_music = media.source().toLocalFile()
+            current_index = music_library.index(current_music)
+        
+
 #  Shuffling library
-def shuffle_library():  
+def shuffle_library(media):  
     global shuffled_library
-    if is_shuffled == True:
+    if is_shuffled:
         shuffled_library = music_library.copy()
         random.shuffle(shuffled_library)
+        if not media.source().isEmpty():
+            current_music = media.source().toLocalFile()
+            if current_music in shuffled_library:
+                current_music_index = shuffled_library.index(current_music)
+                shuffled_library.pop(current_music_index)
+                shuffled_library.insert(0, current_music)
     return shuffled_library
     
 
@@ -56,6 +65,8 @@ def random_songs(media, track_label):
     # 4. Finish the last song shuffle again.
     global shuffled_library
 
+    if not shuffled_library:
+        return
 
     if media.source().isEmpty():
         file_path = shuffled_library[shuffled_index]
@@ -84,16 +95,14 @@ def next_music(media, track_label):
     global shuffled_library
 
     if is_shuffled:
-        if not music_library:
+        if not shuffled_library:
             return
+        if shuffled_index == len(shuffled_library) - 1:
+            shuffled_library = shuffle_library(media)
+            shuffled_index = 1 if len(shuffled_library) > 1 else 0
         else:
-            if shuffled_index == len(shuffled_library) - 1:
-                shuffled_library = shuffle_library() 
-                shuffled_index = 0
-            else:
-                shuffled_index += 1
-                shuffled_index %= len(shuffled_library)
-
+            shuffled_index += 1
+            shuffled_index %= len(shuffled_library)
         file_path = shuffled_library[shuffled_index]
         song_url = QUrl.fromLocalFile(file_path)
         track_label.setText(get_title(file_path))
@@ -111,14 +120,16 @@ def next_music(media, track_label):
         track_label.setText(get_title(file_path))
         media.setSource(song_url)
         media.play()
+    next_scheduled = False
 
 def previous_music(media, track_label):
     global current_index
     global is_shuffled
     global shuffled_index
+    global next_scheduled
 
     if is_shuffled:
-        if not music_library:
+        if not shuffled_library:
             return
         else:
             shuffled_index -= 1
@@ -139,6 +150,7 @@ def previous_music(media, track_label):
         track_label.setText(get_title(file_path))
         media.setSource(song_url)
         media.play()
+    next_scheduled = False
 
 # PLAY MUSIC
 def play_music(media, track_label):
@@ -161,7 +173,7 @@ def play_music(media, track_label):
     # Start playback
     media.play()
 
-def update_progress(media, slider, track_label):
+def update_progress(media, slider, track_label, timer):
     global next_scheduled
     song_time_stamp = media.position()
     song_duration = media.duration()
@@ -170,7 +182,7 @@ def update_progress(media, slider, track_label):
     slider.setValue(song_time_stamp)
     if song_time_stamp == song_duration and song_duration > 0 and not next_scheduled:
         next_scheduled = True
-        QTimer.singleShot(2000, lambda: next_music(media, track_label))
+        timer.start(2000)
 
 def seek_music(media, position):
     media.setPosition(position)
@@ -232,6 +244,11 @@ def add_music(playlist_container, media, track_label, playlist_container_label):
 
 def play_certain_music(file_path, media, track_label):
     global current_index
+    global shuffled_index
+    global next_scheduled
+    if is_shuffled:
+        shuffled_index = shuffled_library.index(file_path)
+        next_scheduled = False
     current_index = music_library.index(file_path)
     song_url = QUrl.fromLocalFile(file_path)
     media.setSource(song_url)
@@ -266,6 +283,12 @@ def main():
     # Create the playback engine and audio output
     media = QMediaPlayer()
     audio = QAudioOutput()
+
+    timer = QTimer()
+    timer.setSingleShot(True)
+    timer.timeout.connect(
+        lambda: next_music(media, track_label)
+    )
 
     # Connect the audio output to the player
     media.setAudioOutput(audio)
@@ -334,7 +357,7 @@ def main():
     # layout.addWidget(progress_bar)
 
     media.positionChanged.connect(
-        lambda position: update_progress(media, slider, track_label)
+        lambda position: update_progress(media, slider, track_label, timer)
     )
 
     # PLAYBACK CONTROLS
