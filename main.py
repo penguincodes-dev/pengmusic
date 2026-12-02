@@ -24,8 +24,55 @@ shuffled_library = []
 current_index = 0
 shuffled_index = 0
 
+# Boolean flag that remembers whether an automatic transition has already been scheduled.
 next_scheduled = False
 is_shuffled = False
+
+auto_play = True
+
+def toggle_auto_play(auto_play_button, repeat_song_button, timer, media, track_label):
+    global auto_play, repeat_song
+
+    auto_play = not auto_play
+
+    if auto_play:
+        repeat_song = False
+
+    auto_play_button.setText(
+        "Auto-play: ON" if auto_play else "Auto-play: OFF"
+    )
+
+    repeat_song_button.setText(
+        "Repeat: ON" if repeat_song else "Repeat: OFF"
+    )
+
+    if not auto_play:
+        timer.stop()
+        next_scheduled = False
+
+    elif media.duration() > 0 and media.position() >= media.duration():
+        next_music(media, track_label)
+
+
+repeat_song = False
+
+def toggle_repeat_song(repeat_song_button, auto_play_button, timer):
+    global repeat_song, auto_play, next_scheduled
+
+    repeat_song = not repeat_song
+
+    if repeat_song:
+        auto_play = False
+        timer.stop()
+        next_scheduled = False
+
+    repeat_song_button.setText(
+        "Repeat: ON" if repeat_song else "Repeat: OFF"
+    )
+
+    auto_play_button.setText(
+        "Auto-play: ON" if auto_play else "Auto-play: OFF"
+    )
 
 
 def toggle_shuffle(media, track_label):
@@ -175,14 +222,23 @@ def play_music(media, track_label):
 
 def update_progress(media, slider, track_label, timer):
     global next_scheduled
+    global auto_play
+    global repeat_song
     song_time_stamp = media.position()
     song_duration = media.duration()
     slider.setRange(0, song_duration)
     slider.setMaximum(song_duration)
     slider.setValue(song_time_stamp)
-    if song_time_stamp == song_duration and song_duration > 0 and not next_scheduled:
+
+    if song_time_stamp >= song_duration and song_duration > 0 and not next_scheduled:
         next_scheduled = True
-        timer.start(2000)
+        if repeat_song:
+            next_scheduled = False
+            media.setPosition(0)
+            media.play()
+
+        elif auto_play: 
+            timer.start(2000)
 
 def seek_music(media, position):
     media.setPosition(position)
@@ -379,16 +435,34 @@ def main():
     pause_button = QPushButton("⏸")
     pause_button.clicked.connect(lambda: pause_music(media))
 
+    repeat_song_button = QPushButton("Repeat: OFF")
+    repeat_song_button.clicked.connect(
+        lambda: toggle_repeat_song(
+            repeat_song_button, auto_play_button, timer
+        )
+    )
+
+
+    auto_play_button = QPushButton("Auto-play: ON")
+    auto_play_button.clicked.connect(
+        lambda: toggle_auto_play(
+            auto_play_button, repeat_song_button, timer, media, track_label
+        )
+    )
+
+
     shuffle_button = QPushButton("⇄")
     shuffle_button.clicked.connect(
-        lambda checked=False: toggle_shuffle(media, track_label)
-        )
+        lambda checked=False: toggle_shuffle(media, track_label, timer)
+    )
     
     layout.addWidget(play_previous_button)
     layout.addWidget(play_button)
     layout.addWidget(play_next_button)
 
     layout.addWidget(pause_button)
+    layout.addWidget(repeat_song_button)
+    layout.addWidget(auto_play_button)
     layout.addWidget(shuffle_button)
 
     # ADD MUSIC BUTTON
