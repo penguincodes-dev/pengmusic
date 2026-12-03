@@ -17,8 +17,74 @@ import subprocess, os, random
 
 from mutagen import File
 
-# Stores the paths of imported music files
-music_library = []
+
+# DATABASE
+
+import sqlite3
+connection = sqlite3.connect("penguin_music.db")
+
+# Cursor - executes SQL statements and retrieves their results 
+cursor = connection.cursor()
+# Creating the main database with songs
+cursor.execute("""
+    CREATE TABLE IF NOT EXISTS songs (
+        id INTEGER PRIMARY KEY,
+        title TEXT,
+        file_path TEXT
+    )
+""")
+# Creating the playback_state database with the last song the user closed the app
+cursor = connection.cursor()
+cursor.execute("""
+    CREATE TABLE IF NOT EXISTS playback_state (
+        id INTEGER PRIMARY KEY,
+        current_song TEXT,
+        position INTEGER
+    )
+""")
+
+
+cursor.execute("""
+    INSERT OR IGNORE INTO playback_state
+    (id, current_song, position)
+    VALUES (1, '', 0)
+""")
+
+class MusicWindow(QWidget):
+    def closeEvent(self, event):
+        save_playback_state(self.media)
+        event.accept()
+
+def save_playback_state(media):
+    cursor.execute("""
+        UPDATE playback_state
+        SET current_song = ?, position = ?
+        WHERE id = 1
+    """, (
+        media.source().toLocalFile(),
+        media.position()
+    ))
+    connection.commit()
+
+connection.commit()
+
+# TESTING
+
+cursor.execute("""
+    SELECT current_song, position
+    FROM playback_state
+    WHERE id = 1
+""")
+
+print(cursor.fetchone())
+
+
+# Songs 
+cursor.execute("SELECT * FROM songs")
+songs = cursor.fetchall()
+music_library = [song[2] for song in songs]
+
+
 shuffled_library = []
 
 current_index = 0
@@ -290,11 +356,14 @@ def add_music(playlist_container, media, track_label, playlist_container_label):
         if file in music_library:
             continue
 
-        # Add new file paths to the library
+        # Add the song into the database
+        cursor.execute(
+            "INSERT INTO songs (title, file_path) VALUES (?, ?)",
+            (get_title(file), file)
+        )
         music_library.append(file)
-
+    connection.commit()
     # Display the total number of songs
-    print(f"Library contains {len(music_library)} songs")
     music_playlist(playlist_container, media, track_label, playlist_container_label)
 
 
@@ -351,7 +420,8 @@ def main():
 
 
     # Create the main window and vertical layout
-    window = QWidget()
+    window = MusicWindow()
+    window.media = media
     layout = QVBoxLayout()
 
     # LABELS
@@ -453,7 +523,7 @@ def main():
 
     shuffle_button = QPushButton("⇄")
     shuffle_button.clicked.connect(
-        lambda checked=False: toggle_shuffle(media, track_label, timer)
+        lambda checked=False: toggle_shuffle(media, track_label)
     )
     
     layout.addWidget(play_previous_button)
@@ -482,6 +552,9 @@ def main():
 
     # Start the Qt event loop
     app.exec()
+
+# This creates window type based on QWidget
+
 
 # Run main() only when this file is executed directly
 if __name__ == "__main__":
