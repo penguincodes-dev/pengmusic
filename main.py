@@ -2,10 +2,6 @@
 # DONT WORRY THERE WILL BE DOCUMENTATION 
 # At some point
 
-
-# TO DO:
-# 1. Link the playback state 
-
 from PySide6.QtWidgets import (
     QWidget,
     QApplication,
