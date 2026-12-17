@@ -32,6 +32,7 @@ connection = sqlite3.connect("penguin_music.db")
 
 # Cursor - executes SQL statements and retrieves their results 
 cursor = connection.cursor()
+
 # Creating the main database with songs
 cursor.execute("""
     CREATE TABLE IF NOT EXISTS songs (
@@ -40,8 +41,16 @@ cursor.execute("""
         file_path TEXT
     )
 """)
+
+
+# id INTEGER     - creates the column for IDs
+# title TEXT     - creates the column for music names
+# file_path TEXT - creates the column for music paths
+
+
 # Creating the playback_state database with the last song the user closed the app
 cursor = connection.cursor()
+
 cursor.execute("""
     CREATE TABLE IF NOT EXISTS playback_state (
         id INTEGER PRIMARY KEY,
@@ -49,18 +58,83 @@ cursor.execute("""
         position INTEGER
     )
 """)
-
+# id INTEGER        - creates the column for an ID
+# current_song TEXT - creates the column for the text of 
+# last song before the app was close
+# position INTEGER  - creates the column for the music position in milliseconds 
 
 cursor.execute("""
     INSERT OR IGNORE INTO playback_state
     (id, current_song, position)
     VALUES (1, '', 0)
 """)
+#  Creating a default playback state if one doesn't exist
+
+
+
+def load_playback_state(media):
+    cursor.execute("""
+        SELECT current_song, position
+        FROM playback_state
+        WHERE id = 1
+""")
+
+    song = cursor.fetchone() # fetches only one row
+
+    if song is None or not os.path.exists(song[0]):
+        return
+
+    position = song[1]
+    # This function runs when the media loading status changes
+    def restore_position(status): 
+        # Wait until Qt has successfully loaded the media file
+        if status == QMediaPlayer.MediaStatus.LoadedMedia:
+            # Restore the previous playback position
+            media.setPosition(position)
+            # Disconnect the function to avoid unnecessary calls
+            media.mediaStatusChanged.disconnect(restore_position)
+
+    media.mediaStatusChanged.connect(restore_position)
+    media.setSource(QUrl.fromLocalFile(song[0]))
+
+
+def clean_music_library():
+    cursor.execute("""
+        SELECT current_song
+        FROM playback_state
+        WHERE id = 1
+    """)
+    playback_song = cursor.fetchone()[0]
+
+    for music in music_library.copy():
+        if os.path.exists(music):
+            pass
+        else:
+            cursor.execute("""
+            DELETE FROM songs 
+            WHERE file_path = ?
+            """, (music,))
+            music_library.remove(music)
+            if music in shuffled_library:
+                shuffled_library.remove(music)
+            if music == playback_song:
+                cursor.execute("""
+                    UPDATE playback_state
+                    SET current_song = '', position = 0
+                    WHERE id = 1
+                """)
+    connection.commit()
+
+
 
 class MusicWindow(QWidget):
     def closeEvent(self, event):
         save_playback_state(self.media)
         event.accept()
+
+    # Creating a class for the music window that inherits QWidget properties
+    # Adding closeEvent method so we can save the last song name, 
+    # position, file_path etc. 
 
 def save_playback_state(media):
     cursor.execute("""
@@ -71,26 +145,23 @@ def save_playback_state(media):
         media.source().toLocalFile(),
         media.position()
     ))
+    # updating the playback database with:
+    # media file_path of current music
+    # media position of current music
     connection.commit()
 
 connection.commit()
 
-# TESTING
+def check_music_file(file_path):
+    if not os.path.exists(file_path):
+        clean_music_library()
+        return False
 
-cursor.execute("""
-    SELECT current_song, position
-    FROM playback_state
-    WHERE id = 1
-""")
+    return True
 
-print(cursor.fetchone())
-
-
-# Songs 
-cursor.execute("SELECT * FROM songs")
-songs = cursor.fetchall()
-music_library = [song[2] for song in songs]
-
+cursor.execute("SELECT * FROM songs") # Get every song from the database
+songs = cursor.fetchall() # Save the songs in a variable
+music_library = [song[2] for song in songs] # Save only the file_path
 
 shuffled_library = []
 
@@ -190,6 +261,8 @@ def random_songs(media, track_label):
 
     if media.source().isEmpty():
         file_path = shuffled_library[shuffled_index]
+        if not check_music_file(file_path):
+            return
         song_url = QUrl.fromLocalFile(file_path)
         track_label.setText(get_title(file_path))
         media.setSource(song_url)
@@ -223,7 +296,12 @@ def next_music(media, track_label):
         else:
             shuffled_index += 1
             shuffled_index %= len(shuffled_library)
+
         file_path = shuffled_library[shuffled_index]
+        
+        if not check_music_file(file_path):
+            return
+        
         song_url = QUrl.fromLocalFile(file_path)
         track_label.setText(get_title(file_path))
         media.setSource(song_url)
@@ -236,6 +314,8 @@ def next_music(media, track_label):
             current_index += 1
             current_index %= len(music_library)
         file_path = music_library[current_index]
+        if not check_music_file(file_path):
+            return
         song_url = QUrl.fromLocalFile(file_path)
         track_label.setText(get_title(file_path))
         media.setSource(song_url)
@@ -255,6 +335,8 @@ def previous_music(media, track_label):
             shuffled_index -= 1
             shuffled_index %= len(shuffled_library)
             file_path = shuffled_library[shuffled_index]
+            if not check_music_file(file_path):
+                return
             song_url = QUrl.fromLocalFile(file_path)
             track_label.setText(get_title(file_path))
             media.setSource(song_url)
@@ -266,6 +348,8 @@ def previous_music(media, track_label):
         current_index -= 1
         current_index %= len(music_library)
         file_path = music_library[current_index]
+        if not check_music_file(file_path):
+            return
         song_url = QUrl.fromLocalFile(file_path)
         track_label.setText(get_title(file_path))
         media.setSource(song_url)
@@ -283,6 +367,9 @@ def play_music(media, track_label):
     if media.source().isEmpty():
         # Get the first song from the library
         file_path = music_library[current_index]
+
+        if not check_music_file(file_path):
+            return
 
         # Convert the file path into a Qt URL
         song_url = QUrl.fromLocalFile(file_path)
@@ -318,7 +405,6 @@ def seek_music(media, position):
 
 # PAUSE MUSIC
 def pause_music(media):
-    print("Pause button clicked!")
     media.pause()
 
 def seek_volume(volume):
@@ -378,6 +464,10 @@ def play_certain_music(file_path, media, track_label):
     global current_index
     global shuffled_index
     global next_scheduled
+
+    if not check_music_file(file_path):
+        return
+
     if is_shuffled:
         shuffled_index = shuffled_library.index(file_path)
         next_scheduled = False
@@ -408,7 +498,6 @@ def music_playlist(playlist_container, media, track_label, playlist_container_la
 
 # MAIN APPLICATION
 def main():
-
     # Create the Qt application
     app = QApplication([])
 
@@ -416,14 +505,18 @@ def main():
     media = QMediaPlayer()
     audio = QAudioOutput()
 
+    clean_music_library()
+
+    # Connect the audio output to the player
+    media.setAudioOutput(audio)
+    load_playback_state(media)
+    
+
     timer = QTimer()
     timer.setSingleShot(True)
     timer.timeout.connect(
         lambda: next_music(media, track_label)
     )
-
-    # Connect the audio output to the player
-    media.setAudioOutput(audio)
 
 
     # Create the main window and vertical layout
