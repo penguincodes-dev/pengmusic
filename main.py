@@ -6,6 +6,7 @@ from PySide6.QtWidgets import (
     QWidget,
     QApplication,
     QVBoxLayout,
+    QHBoxLayout,
     QLabel,
     QPushButton,
     QFileDialog,
@@ -14,7 +15,9 @@ from PySide6.QtWidgets import (
 )
 
 from PySide6.QtMultimedia import QMediaPlayer, QAudioOutput
-from PySide6.QtCore import QUrl, Qt, QTimer, QSignalBlocker
+from PySide6.QtCore import QUrl, Qt, QTimer, QSignalBlocker, QSize
+
+from PySide6.QtGui import QIcon, QTransform
 
 import subprocess, os, random
 
@@ -95,6 +98,8 @@ def load_playback_state(media):
 
 
 def clean_music_library():
+    global current_index
+    global shuffled_index
     cursor.execute("""
         SELECT current_song
         FROM playback_state
@@ -110,9 +115,33 @@ def clean_music_library():
             DELETE FROM songs 
             WHERE file_path = ?
             """, (music,))
+            
+            # Update normal library index
+            removed_index = music_library.index(music)
             music_library.remove(music)
+
+            if removed_index <= current_index:
+                current_index -= 1
+
+            if music_library:
+                current_index %= len(music_library)
+            else:
+                current_index = 0
+
+            # Update shuffled library index
             if music in shuffled_library:
+                removed_index = shuffled_library.index(music)
                 shuffled_library.remove(music)
+
+                if removed_index <= shuffled_index:
+                    shuffled_index -= 1
+
+                if shuffled_library:
+                    shuffled_index %= len(shuffled_library)
+                else:
+                    shuffled_index = 0
+            else:
+                pass
             if music == playback_song:
                 cursor.execute("""
                     UPDATE playback_state
@@ -169,50 +198,17 @@ next_scheduled = False
 is_shuffled = False
 
 auto_play = True
-
-def toggle_auto_play(auto_play_button, repeat_song_button, timer, media, track_label):
-    global auto_play, repeat_song
-
-    auto_play = not auto_play
-
-    if auto_play:
-        repeat_song = False
-
-    auto_play_button.setText(
-        "Auto-play: ON" if auto_play else "Auto-play: OFF"
-    )
-
-    repeat_song_button.setText(
-        "Repeat: ON" if repeat_song else "Repeat: OFF"
-    )
-
-    if not auto_play:
-        timer.stop()
-        next_scheduled = False
-
-    elif media.duration() > 0 and media.position() >= media.duration():
-        next_music(media, track_label)
-
-
 repeat_song = False
 
-def toggle_repeat_song(repeat_song_button, auto_play_button, timer):
-    global repeat_song, auto_play, next_scheduled
+def toggle_repeat(media, track_label, repeat_song_button): 
+    global auto_play, repeat_song
 
-    repeat_song = not repeat_song
+    repeat_song = repeat_song_button.isChecked()
 
-    if repeat_song:
+    if repeat_song:       
         auto_play = False
-        timer.stop()
-        next_scheduled = False
-
-    repeat_song_button.setText(
-        "Repeat: ON" if repeat_song else "Repeat: OFF"
-    )
-
-    auto_play_button.setText(
-        "Auto-play: ON" if auto_play else "Auto-play: OFF"
-    )
+    else:
+        auto_play = True
 
 
 def toggle_shuffle(media, track_label):
@@ -518,118 +514,111 @@ def main():
     # Create the main window and vertical layout
     window = MusicWindow()
     window.media = media
-    layout = QVBoxLayout()
 
-    # LABELS
-    title_label = QLabel("Penguin Music")
-    subtitle_label = QLabel("Free. Open Source. Hyprland + Arch")
+    main_content = QHBoxLayout()
+    
+    player_layout = QVBoxLayout()
+    library_layout = QVBoxLayout()
 
-    layout.addWidget(title_label)
-    layout.addWidget(subtitle_label)
-
-    # track label
-    track_label = QLabel("")
-
-    # Music Playlist
-
-    playlist_container = QWidget()
-    playlist_container.setLayout(QVBoxLayout())
-
-    playlist_container_label = QLabel("Tracks")
-    playlist_container.layout().addWidget(playlist_container_label)
-
-    music_playlist(playlist_container, media, track_label, playlist_container_label)
-
-    layout.addWidget(playlist_container)
-
-
-    # VOLUME SLIDER
-
-    volume_slider = QSlider(Qt.Orientation.Vertical)
-    volume_slider.setRange(0, 100)
-
-    volume_slider.setValue(get_system_volume())
-
-    layout.addWidget(volume_slider)
-
-    volume_slider.valueChanged.connect(seek_volume)
-
-    volume_timer = QTimer()
-
-    volume_timer.timeout.connect(
-        lambda: sync_system_volume(volume_slider)
-    )
-
-    volume_timer.start(100)
+    # ================= 
+    #   PLAYER_LAYOUT
+    # ================= 
+    
 
     # TRACK LABEL
+    track_label = QLabel("")
+    player_layout.addWidget(track_label)
 
-    layout.addWidget(track_label)
+    # VOLUME SLIDER
+    volume_slider = QSlider(Qt.Orientation.Horizontal)
+    volume_slider.setRange(0, 100)
+    volume_slider.setValue(get_system_volume())
+    player_layout.addWidget(volume_slider)
+
+    volume_slider.valueChanged.connect(seek_volume)
+    volume_timer = QTimer()
+    volume_timer.timeout.connect(
+        lambda: sync_system_volume(volume_slider))
+    volume_timer.start(100)
 
     # PROGRESS SLIDER
-
     slider = QSlider(Qt.Orientation.Horizontal)
-    layout.addWidget(slider)
+    player_layout.addWidget(slider)
 
     slider.sliderMoved.connect(
-        lambda position: seek_music(media, position)
-    )
-
-    # progress_bar = QProgressBar()
-    # layout.addWidget(progress_bar)
+        lambda position: seek_music(media, position))
 
     media.positionChanged.connect(
-        lambda position: update_progress(media, slider, track_label, timer)
-    )
+        lambda position: update_progress(media, slider, track_label, timer))
 
     # PLAYBACK CONTROLS
+    playback_controls_layout = QHBoxLayout()
+    
+    play_previous_button = QPushButton()
 
-    play_previous_button = QPushButton("<")
+    previous_icon = QIcon("icons/next_previous_button.svg")
+    play_previous_button.setIcon(previous_icon)
+
     play_previous_button.clicked.connect(lambda: previous_music(media, track_label))
 
+    play_pause_button = QPushButton()
+    
+    play_icon = QIcon("icons/play_button.svg")
+    pause_icon = QIcon("icons/pause_button.svg")
+    def toggle_play_pause():
+        if media.playbackState() == QMediaPlayer.PlaybackState.PlayingState:
+            pause_music(media)
+        else:
+            play_music(media, track_label)  
 
-    play_button = QPushButton("▶")
+    media.playbackStateChanged.connect(
+        lambda state: play_pause_button.setIcon(
+            pause_icon if state == QMediaPlayer.PlaybackState.PlayingState else play_icon))
 
-    # Pass the media object to the playback function
-    play_button.clicked.connect(lambda: play_music(media, track_label))
+    play_pause_button.clicked.connect(toggle_play_pause)
 
-
-    play_next_button = QPushButton(">") 
+    play_next_button = QPushButton() 
+    next_icon = previous_icon.pixmap(64, 64).transformed(
+        QTransform().scale(-1, 1)
+    )
+    play_next_button.setIcon(next_icon)
+    
     play_next_button.clicked.connect(lambda: next_music(media, track_label))
-
     
-    pause_button = QPushButton("⏸")
-    pause_button.clicked.connect(lambda: pause_music(media))
-
-    repeat_song_button = QPushButton("Repeat: OFF")
-    repeat_song_button.clicked.connect(
-        lambda: toggle_repeat_song(
-            repeat_song_button, auto_play_button, timer
-        )
-    )
+    # add buttons to playback_controls_layout
 
 
-    auto_play_button = QPushButton("Auto-play: ON")
-    auto_play_button.clicked.connect(
-        lambda: toggle_auto_play(
-            auto_play_button, repeat_song_button, timer, media, track_label
-        )
-    )
 
+    repeat_song_button = QPushButton()
 
-    shuffle_button = QPushButton("⇄")
+    repeat_icon = QIcon("icons/repeat_music.svg")
+    repeat_song_button.setCheckable(True)
+    repeat_song_button.setIcon(repeat_icon)
+    repeat_song_button.clicked.connect(lambda: toggle_repeat(media, track_label, repeat_song_button))
+
+    shuffle_button = QPushButton()
+    shuffle_icon = QIcon("icons/shuffle_music.svg")
+    shuffle_button.setIcon(shuffle_icon)
     shuffle_button.clicked.connect(
-        lambda checked=False: toggle_shuffle(media, track_label)
-    )
-    
-    layout.addWidget(play_previous_button)
-    layout.addWidget(play_button)
-    layout.addWidget(play_next_button)
+        lambda checked=False: toggle_shuffle(media, track_label))
 
-    layout.addWidget(pause_button)
-    layout.addWidget(repeat_song_button)
-    layout.addWidget(auto_play_button)
-    layout.addWidget(shuffle_button)
+
+    playback_controls_layout.addWidget(repeat_song_button)
+    playback_controls_layout.addWidget(play_previous_button)
+    playback_controls_layout.addWidget(play_pause_button)
+    playback_controls_layout.addWidget(play_next_button)
+    playback_controls_layout.addWidget(shuffle_button)
+
+    buttons = [repeat_song_button, play_previous_button, play_pause_button, play_next_button, shuffle_button]
+    for button in buttons:
+        button.setIconSize(QSize(24,24))
+
+    player_layout.addLayout(playback_controls_layout)
+
+    # ================= 
+    #  LIBRARY_LAYOUT
+    # ================= 
+
 
     # ADD MUSIC BUTTON
     add_music_button = QPushButton("+ Add music")
@@ -637,11 +626,24 @@ def main():
         lambda: add_music(playlist_container, media, track_label,playlist_container_label)
     )
 
-    layout.addWidget(add_music_button)
+    library_layout.addWidget(add_music_button)
+
+    # Music Playlist
+    playlist_container = QWidget()
+    playlist_container.setLayout(QVBoxLayout())
+
+    playlist_container_label = QLabel("Tracks")
+    playlist_container.layout().addWidget(playlist_container_label)
+
+    music_playlist(playlist_container, media, track_label, playlist_container_label)
+    library_layout.addWidget(playlist_container)
 
     # CONFIGURE THE WINDOW
+
     window.setWindowTitle("Penguin Music")
-    window.setLayout(layout)
+    window.setLayout(main_content)
+    main_content.addLayout(player_layout)
+    main_content.addLayout(library_layout)
 
     # Display the window
     window.show()
