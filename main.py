@@ -22,8 +22,9 @@ from PySide6.QtGui import QIcon, QTransform
 import subprocess, os, random
 
 from mutagen import File
-
-
+from PySide6.QtSvg import QSvgRenderer
+from PySide6.QtGui import QPixmap, QPainter, QColor
+from PySide6.QtCore import QByteArray
 # DATABASE
 
 import sqlite3
@@ -62,14 +63,64 @@ cursor.execute("""
 # last song before the app was close
 # position INTEGER  - creates the column for the music position in milliseconds 
 
+# creating the dark mode light mode table
 cursor.execute("""
-    INSERT OR IGNORE INTO playback_state
-    (id, current_song, position)
-    VALUES (1, '', 0)
+    CREATE TABLE IF NOT EXISTS theme (
+    id INTEGER PRIMARY KEY,
+    color TEXT
+    )
 """)
+
+cursor.execute(
+    """
+    INSERT or IGNORE INTO theme (id, color)
+    VALUES (1, "dark")
+    """
+)
+
+cursor.execute("""
+    SELECT color
+    FROM theme
+    WHERE id = 1
+""")
+
+theme = cursor.fetchone()[0]
+
+dark_theme = {
+    "background": "#1b1b1b",
+    "surface": "#454545",
+    "text": "#f9f9f9",
+    "accent": "#1DB954"
+}
+
+light_theme = {
+    "background": "#f5f5f5",
+    "surface": "#ffffff",
+    "text": "#000000",
+    "accent": "#1DB954"
+}
+def apply_theme():
+    if theme == "dark":
+        return dark_theme
+    else:
+        return light_theme
+current_theme  = apply_theme()
+
+
+
+def colored_icon(path, color):
+    with open(path, "r", encoding="utf-8") as file:
+        svg_data = file.read()    
+    svg_data = svg_data.replace("#000000", color)
+    renderer = QSvgRenderer(QByteArray(svg_data.encode("utf-8")))
+    pixmap = QPixmap(128, 128)
+    pixmap.fill(Qt.GlobalColor.transparent)
+    painter = QPainter(pixmap)
+    renderer.render(painter)
+    painter.end()
+    return QIcon(pixmap)
+
 #  Creating a default playback state if one doesn't exist
-
-
 
 def load_playback_state(media):
     cursor.execute("""
@@ -515,6 +566,13 @@ def main():
     window = MusicWindow()
     window.media = media
 
+    window.setStyleSheet(f"""
+        MusicWindow {{
+            background-color: {current_theme["background"]};
+            margin: 0;
+        }}
+    """)
+
     main_content = QHBoxLayout()
     
     player_layout = QVBoxLayout()
@@ -552,19 +610,26 @@ def main():
         lambda position: update_progress(media, slider, track_label, timer))
 
     # PLAYBACK CONTROLS
-    playback_controls_layout = QHBoxLayout()
+    playback_controls = QWidget()
+    playback_controls_layout = QHBoxLayout(playback_controls)
     
     play_previous_button = QPushButton()
 
     previous_icon = QIcon("icons/next_previous_button.svg")
-    play_previous_button.setIcon(previous_icon)
+    play_previous_button.setIcon(colored_icon("icons/next_previous_button.svg", current_theme["text"]))
+
 
     play_previous_button.clicked.connect(lambda: previous_music(media, track_label))
-
+ 
     play_pause_button = QPushButton()
-    
     play_icon = QIcon("icons/play_button.svg")
+    play_pause_button.setIcon(play_icon)
     pause_icon = QIcon("icons/pause_button.svg")
+ 
+    play_pause_button.setIcon(
+        colored_icon("icons/play_button.svg", current_theme["text"])
+    )
+ 
     def toggle_play_pause():
         if media.playbackState() == QMediaPlayer.PlaybackState.PlayingState:
             pause_music(media)
@@ -573,35 +638,51 @@ def main():
 
     media.playbackStateChanged.connect(
         lambda state: play_pause_button.setIcon(
-            pause_icon if state == QMediaPlayer.PlaybackState.PlayingState else play_icon))
+            play_pause_button.setIcon(
+        colored_icon("icons/pause_button.svg", current_theme["text"])) if state == QMediaPlayer.PlaybackState.PlayingState else play_pause_button.setIcon(
+        colored_icon("icons/play_button.svg", current_theme["text"]))))
 
     play_pause_button.clicked.connect(toggle_play_pause)
+    play_next_button = QPushButton()
+    icon = colored_icon(
+    "icons/next_previous_button.svg",
+    current_theme["text"]
+    )
 
-    play_next_button = QPushButton() 
-    next_icon = previous_icon.pixmap(64, 64).transformed(
+    pixmap = icon.pixmap(64, 64).transformed(
         QTransform().scale(-1, 1)
     )
-    play_next_button.setIcon(next_icon)
+
+    play_next_button.setIcon(QIcon(pixmap))
+    
     
     play_next_button.clicked.connect(lambda: next_music(media, track_label))
     
     # add buttons to playback_controls_layout
 
-
-
+    def update_shuffle_icon(shuffle_button):
+        color = current_theme["accent"] if shuffle_button.isChecked() else current_theme["text"]
+        shuffle_button.setIcon(
+            colored_icon("icons/shuffle_music.svg", color)
+        )
+    def update_repeat_icon(repeat_song_button):
+        color = current_theme["accent"] if repeat_song_button.isChecked() else current_theme["text"]
+        repeat_song_button.setIcon(
+            colored_icon("icons/repeat_music.svg", color)
+        )
     repeat_song_button = QPushButton()
-
     repeat_icon = QIcon("icons/repeat_music.svg")
+    repeat_song_button.setIcon(colored_icon("icons/repeat_music.svg", current_theme["text"]))
     repeat_song_button.setCheckable(True)
-    repeat_song_button.setIcon(repeat_icon)
     repeat_song_button.clicked.connect(lambda: toggle_repeat(media, track_label, repeat_song_button))
+    repeat_song_button.clicked.connect(lambda: update_repeat_icon(repeat_song_button))
 
     shuffle_button = QPushButton()
     shuffle_icon = QIcon("icons/shuffle_music.svg")
-    shuffle_button.setIcon(shuffle_icon)
-    shuffle_button.clicked.connect(
-        lambda checked=False: toggle_shuffle(media, track_label))
-
+    shuffle_button.setIcon(colored_icon("icons/shuffle_music.svg", current_theme["text"]))
+    shuffle_button.setCheckable(True)
+    shuffle_button.clicked.connect(lambda checked=False: toggle_shuffle(media, track_label))
+    shuffle_button.clicked.connect(lambda: update_shuffle_icon(shuffle_button))
 
     playback_controls_layout.addWidget(repeat_song_button)
     playback_controls_layout.addWidget(play_previous_button)
@@ -609,24 +690,74 @@ def main():
     playback_controls_layout.addWidget(play_next_button)
     playback_controls_layout.addWidget(shuffle_button)
 
-    buttons = [repeat_song_button, play_previous_button, play_pause_button, play_next_button, shuffle_button]
-    for button in buttons:
-        button.setIconSize(QSize(24,24))
+    playback_controls.setStyleSheet(f"""
+        background-color: {current_theme['surface']};
+    """)
+    playback_controls.setFixedHeight(60)
 
-    player_layout.addLayout(playback_controls_layout)
+    # Buttons styles
+
+    buttons = [repeat_song_button, play_previous_button, play_next_button, shuffle_button]
+    for button in buttons:
+        button.setIconSize(QSize(22,22))
+        button.setFixedSize(40, 40)
+        button.setStyleSheet(f"""
+        border: none;
+        border-radius: 50%;
+        background-color: transparent; 
+        """)
+    play_pause_button.setIconSize(QSize(35,35))
+    play_pause_button.setFixedSize(40, 40)
+    play_pause_button.setStyleSheet("""
+        border: none;
+        border-radius: 50%;
+        background-color: none;
+        """)
+
+    player_layout.addWidget(playback_controls)
 
     # ================= 
     #  LIBRARY_LAYOUT
     # ================= 
 
+    theme_button = QPushButton()
+    dark_mode_icon = QIcon("icons/dark_theme.svg")
+    theme_button.setIcon(dark_mode_icon)
+    light_mode_icon = QIcon("icons/light_theme.svg")
 
+    def toggle_theme():
+        global theme, current_theme
+        if theme == "dark":
+            theme = "light" 
+            theme_button.setIcon(light_mode_icon)
+        else:
+            theme = "dark"
+            theme_button.setIcon(dark_mode_icon)
+
+        current_theme = apply_theme()
+        cursor.execute("""
+        UPDATE theme
+        SET color = ?
+        WHERE id = 1    
+        """,
+        (theme, )
+        )   
+        connection.commit()
+    theme_button.setIconSize(QSize(22, 22))
+    theme_button.clicked.connect(toggle_theme)
+    
     # ADD MUSIC BUTTON
     add_music_button = QPushButton("+ Add music")
     add_music_button.clicked.connect(
         lambda: add_music(playlist_container, media, track_label,playlist_container_label)
     )
 
-    library_layout.addWidget(add_music_button)
+    library_buttons_layout = QHBoxLayout()
+
+    library_buttons_layout.addWidget(theme_button)
+    library_buttons_layout.addWidget(add_music_button)
+
+
 
     # Music Playlist
     playlist_container = QWidget()
@@ -636,6 +767,7 @@ def main():
     playlist_container.layout().addWidget(playlist_container_label)
 
     music_playlist(playlist_container, media, track_label, playlist_container_label)
+    library_layout.addLayout(library_buttons_layout)
     library_layout.addWidget(playlist_container)
 
     # CONFIGURE THE WINDOW
