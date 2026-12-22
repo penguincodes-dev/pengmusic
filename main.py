@@ -11,7 +11,8 @@ from PySide6.QtWidgets import (
     QPushButton,
     QFileDialog,
     QProgressBar,
-    QSlider
+    QSlider,
+    QListWidget
 )
 
 from PySide6.QtMultimedia import QMediaPlayer, QAudioOutput
@@ -87,10 +88,10 @@ cursor.execute("""
 theme = cursor.fetchone()[0]
 
 dark_theme = {
-    "background": "#1b1b1b",
-    "surface": "#454545",
-    "text": "#f9f9f9",
-    "accent": "#1DB954"
+    "background": "#000000",
+    "surface": "#121212",
+    "text": "#ffffff",
+    "accent": "#1dd55e"
 }
 
 light_theme = {
@@ -104,7 +105,8 @@ def apply_theme():
         return dark_theme
     else:
         return light_theme
-current_theme  = apply_theme()
+
+current_theme = apply_theme()
 
 
 
@@ -251,13 +253,13 @@ is_shuffled = False
 auto_play = True
 repeat_song = False
 
-def toggle_repeat(media, track_label, repeat_song_button): 
+def toggle_repeat(media, track_label, repeat_song_button, play_pause_button): 
     global auto_play, repeat_song
 
     repeat_song = repeat_song_button.isChecked()
 
     if repeat_song:       
-        auto_play = False
+        auto_play = False 
     else:
         auto_play = True
 
@@ -523,15 +525,13 @@ def play_certain_music(file_path, media, track_label):
 
 # Music tracks
 
-def music_playlist(playlist_container, media, track_label, playlist_container_label):
+def music_playlist(playlist_container, media, track_label):
     while playlist_container.layout().count() > 0:
         item = playlist_container.layout().takeAt(0)
         widget = item.widget()
         if widget is not None:
             widget.deleteLater()
 
-    playlist_container_label = QLabel("Tracks")
-    playlist_container.layout().addWidget(playlist_container_label)
     for music in music_library:
         music_button = QPushButton(f"{get_title(music)}")
         music_button.setProperty("file_path", music)
@@ -585,10 +585,37 @@ def main():
 
     # TRACK LABEL
     track_label = QLabel("")
+    track_label.setStyleSheet(f"""
+        color: {current_theme["text"]};
+        margin-bottom: 0px;
+    """)
     player_layout.addWidget(track_label)
 
     # VOLUME SLIDER
     volume_slider = QSlider(Qt.Orientation.Horizontal)
+    volume_slider.setStyleSheet(f"""
+        QSlider::groove:horizontal {{
+            background-color: {current_theme["surface"]};
+            height: 5px;
+            border-radius: 2px;
+        }}
+        QSlider::sub-page {{
+            background-color: #b3b3b3;
+            height: 5px;
+            border-radius: 2px;
+        }}
+        QSlider::add-page {{
+            background-color: {current_theme["surface"]};   
+        }}
+        QSlider::handle:horizontal {{
+            background: {current_theme["text"]};
+            border: 1px solid #ffffff;
+            width: 10px;
+            height: 10px;
+            margin: -3px 0;
+            border-radius: 5px;
+        }}
+    """)
     volume_slider.setRange(0, 100)
     volume_slider.setValue(get_system_volume())
     player_layout.addWidget(volume_slider)
@@ -601,6 +628,38 @@ def main():
 
     # PROGRESS SLIDER
     slider = QSlider(Qt.Orientation.Horizontal)
+    slider.setStyleSheet(f"""
+        QSlider::groove:horizontal {{
+            background: {current_theme["surface"]};
+            height: 5px;
+            border-radius: 2px;
+        }}
+
+        QSlider::sub-page:horizontal {{ 
+            background: {current_theme["accent"]};
+            border-radius: 2px;
+        }}
+
+        QSlider::add-page:horizontal {{
+            background: {current_theme["surface"]};
+            border-radius: 2px;
+        }}
+
+        QSlider::handle:horizontal {{
+            background: {current_theme["text"]};
+            border: 1px solid #ffffff;
+            width: 10px;
+            height: 10px;
+            margin: -3px 0;
+            border-radius: 5px;
+        }}
+    """)
+
+    # groove - slider track
+    # sub-page - filled portion
+    # add-page - unfilled portion
+    # handle -draggable circle
+
     player_layout.addWidget(slider)
 
     slider.sliderMoved.connect(
@@ -636,14 +695,21 @@ def main():
         else:
             play_music(media, track_label)  
 
-    media.playbackStateChanged.connect(
-        lambda state: play_pause_button.setIcon(
-            play_pause_button.setIcon(
-        colored_icon("icons/pause_button.svg", current_theme["text"])) if state == QMediaPlayer.PlaybackState.PlayingState else play_pause_button.setIcon(
-        colored_icon("icons/play_button.svg", current_theme["text"]))))
+    def update_play_pause_icon(state):
+        if state == QMediaPlayer.PlaybackState.PlayingState:
+            icon_path = "icons/pause_button.svg"
+        elif state == QMediaPlayer.PlaybackState.StoppedState and repeat_song:
+            return
+        else:
+            icon_path = "icons/play_button.svg"
+        play_pause_button.setIcon(
+            colored_icon(icon_path, current_theme["text"])
+            )
+    media.playbackStateChanged.connect(update_play_pause_icon)
 
     play_pause_button.clicked.connect(toggle_play_pause)
     play_next_button = QPushButton()
+
     icon = colored_icon(
     "icons/next_previous_button.svg",
     current_theme["text"]
@@ -674,7 +740,7 @@ def main():
     repeat_icon = QIcon("icons/repeat_music.svg")
     repeat_song_button.setIcon(colored_icon("icons/repeat_music.svg", current_theme["text"]))
     repeat_song_button.setCheckable(True)
-    repeat_song_button.clicked.connect(lambda: toggle_repeat(media, track_label, repeat_song_button))
+    repeat_song_button.clicked.connect(lambda: toggle_repeat(media, track_label, repeat_song_button, play_pause_button))
     repeat_song_button.clicked.connect(lambda: update_repeat_icon(repeat_song_button))
 
     shuffle_button = QPushButton()
@@ -721,41 +787,59 @@ def main():
     # ================= 
 
     theme_button = QPushButton()
+    # Bc you cant set width inside style sheet use this:
+    theme_button.setFixedSize(40, 40)
+    theme_button.setStyleSheet(f"""
+        border: none;
+        border-radius: 20px;
+        background-color: {current_theme["surface"]};
+    """)
     dark_mode_icon = QIcon("icons/dark_theme.svg")
-    theme_button.setIcon(dark_mode_icon)
+    theme_button.setIcon(colored_icon("icons/dark_theme.svg", current_theme["text"]))
     light_mode_icon = QIcon("icons/light_theme.svg")
 
     def toggle_theme():
         global theme, current_theme
         if theme == "dark":
             theme = "light" 
-            theme_button.setIcon(light_mode_icon)
+            theme_button.setIcon(colored_icon("icons/light_theme.svg", current_theme["text"]))
         else:
             theme = "dark"
-            theme_button.setIcon(dark_mode_icon)
+            theme_button.setIcon(colored_icon("icons/dark_theme.svg", current_theme["text"]))
+            current_theme = apply_theme()
+            cursor.execute("""
+            UPDATE theme
+            SET color = ?
+            WHERE id = 1    
+            """,
+            (theme, )
+            )   
+            connection.commit()
 
-        current_theme = apply_theme()
-        cursor.execute("""
-        UPDATE theme
-        SET color = ?
-        WHERE id = 1    
-        """,
-        (theme, )
-        )   
-        connection.commit()
     theme_button.setIconSize(QSize(22, 22))
     theme_button.clicked.connect(toggle_theme)
     
     # ADD MUSIC BUTTON
     add_music_button = QPushButton("+ Add music")
+    add_music_button.setFixedHeight(40)
+    add_music_button.setStyleSheet(f"""
+        background-color: {current_theme["accent"]};
+        color: {current_theme["text"]};
+        border: 1px solid {current_theme["accent"]};
+        font-weight: bold;
+        border-radius: 5px;
+        margin-right: 5px;
+
+    """)
     add_music_button.clicked.connect(
         lambda: add_music(playlist_container, media, track_label,playlist_container_label)
     )
 
     library_buttons_layout = QHBoxLayout()
-
+    library_buttons_layout.setContentsMargins(5, 0, 0, 0)
     library_buttons_layout.addWidget(theme_button)
-    library_buttons_layout.addWidget(add_music_button)
+    # To take everything thats left we add , 1
+    library_buttons_layout.addWidget(add_music_button, 1)
 
 
 
@@ -763,10 +847,7 @@ def main():
     playlist_container = QWidget()
     playlist_container.setLayout(QVBoxLayout())
 
-    playlist_container_label = QLabel("Tracks")
-    playlist_container.layout().addWidget(playlist_container_label)
-
-    music_playlist(playlist_container, media, track_label, playlist_container_label)
+    music_playlist(playlist_container, media, track_label)
     library_layout.addLayout(library_buttons_layout)
     library_layout.addWidget(playlist_container)
 
@@ -774,8 +855,9 @@ def main():
 
     window.setWindowTitle("Penguin Music")
     window.setLayout(main_content)
-    main_content.addLayout(player_layout)
-    main_content.addLayout(library_layout)
+    # For a 50 50 split we add ,1 to the .addLayout
+    main_content.addLayout(player_layout, 1)
+    main_content.addLayout(library_layout, 1)
 
     # Display the window
     window.show()
