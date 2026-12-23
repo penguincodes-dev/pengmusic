@@ -1,6 +1,7 @@
 
 # DONT WORRY THERE WILL BE DOCUMENTATION 
 # At some point
+# Deadline until 28 december
 
 from PySide6.QtWidgets import (
     QWidget,
@@ -714,13 +715,11 @@ def main():
     "icons/next_previous_button.svg",
     current_theme["text"]
     )
-
     pixmap = icon.pixmap(64, 64).transformed(
         QTransform().scale(-1, 1)
     )
 
     play_next_button.setIcon(QIcon(pixmap))
-    
     
     play_next_button.clicked.connect(lambda: next_music(media, track_label))
     
