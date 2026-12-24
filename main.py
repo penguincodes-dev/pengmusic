@@ -162,7 +162,7 @@ def clean_music_library():
     playback_song = cursor.fetchone()[0]
 
     for music in music_library.copy():
-        if os.path.exists(music):
+        if os.path.exists(music[2]):
             pass
         else:
             cursor.execute("""
@@ -215,6 +215,48 @@ class MusicWindow(QWidget):
     # Adding closeEvent method so we can save the last song name, 
     # position, file_path etc. 
 
+
+class SongWidget(QWidget):
+    def __init__(self, song_id, name, playlist_layout):
+        super().__init__()
+        self.playlist_layout = playlist_layout
+        self.name = name
+
+        self.song_id = song_id
+        self.song_layout = QHBoxLayout()
+        self.setLayout(self.song_layout)
+
+        self.song_label = QLabel(self.name)
+        self.song_layout.addWidget(self.song_label)
+
+        self.song_play_pause_button = QPushButton()
+        self.song_play_pause_button.setIcon(colored_icon("icons/play_button.svg", current_theme["text"]))
+ 
+        self.song_delete_button = QPushButton("X")
+        self.song_delete_button.clicked.connect(self.delete_song)
+
+        self.song_layout.addWidget(self.song_play_pause_button)
+        self.song_layout.addWidget(self.song_delete_button)
+
+    def update_play_pause_icon(self, state):
+        icon_path = ""
+        if state == QMediaPlayer.PlaybackState.PlayingState:
+            icon_path = "icons/pause_button.svg"
+        elif state == QMediaPlayer.PlaybackState.StoppedState:
+            return
+        else:
+            icon_path = "icons/play_button.svg"
+        self.song_play_pause_button.setIcon(colored_icon(icon_path, current_theme["text"]))
+    def delete_song(self):
+        cursor.execute(
+            "DELETE FROM songs WHERE id = ?",
+            (self.song_id,)
+        )
+        connection.commit()
+        self.playlist_layout.removeWidget(self)
+        self.deleteLater()
+
+
 def save_playback_state(media):
     cursor.execute("""
         UPDATE playback_state
@@ -238,9 +280,13 @@ def check_music_file(file_path):
 
     return True
 
-cursor.execute("SELECT * FROM songs") # Get every song from the database
-songs = cursor.fetchall() # Save the songs in a variable
-music_library = [song[2] for song in songs] # Save only the file_path
+# Fetch all songs from the database
+cursor.execute("SELECT * FROM songs")
+music_library = cursor.fetchall()
+# Each row is returned as a tuple:
+# (id, title, file_path)
+# Example:
+# (1, "CORALINA (Maneskin)", "/home/songs/CORALINA (Maneskin).mp3")
 
 shuffled_library = []
 
@@ -480,7 +526,7 @@ def sync_system_volume(slider):
         del blocker
 
 # ADD MUSIC
-def add_music(playlist_container, media, track_label, playlist_container_label):
+def add_music(playlist_container, media, track_label):
     # Open a file dialog and get selected file paths
     file_paths, selected_filter = QFileDialog.getOpenFileNames()
 
@@ -503,13 +549,11 @@ def add_music(playlist_container, media, track_label, playlist_container_label):
         music_library.append(file)
     connection.commit()
     # Display the total number of songs
-    music_playlist(playlist_container, media, track_label, playlist_container_label)
+    music_playlist(playlist_container, media, track_label)
 
 
 def play_certain_music(file_path, media, track_label):
-    global current_index
-    global shuffled_index
-    global next_scheduled
+    global current_index, shuffled_index, next_scheduled
 
     if not check_music_file(file_path):
         return
@@ -517,11 +561,15 @@ def play_certain_music(file_path, media, track_label):
     if is_shuffled:
         shuffled_index = shuffled_library.index(file_path)
         next_scheduled = False
-    current_index = music_library.index(file_path)
+    current_index = next(
+        i for i, music in enumerate(music_library)
+        if music[2] == file_path 
+    )
     song_url = QUrl.fromLocalFile(file_path)
     media.setSource(song_url)
     track_label.setText(get_title(file_path))
     media.play()
+    auto_play = True
 
 
 # Music tracks
@@ -534,11 +582,14 @@ def music_playlist(playlist_container, media, track_label):
             widget.deleteLater()
 
     for music in music_library:
-        music_button = QPushButton(f"{get_title(music)}")
-        music_button.setProperty("file_path", music)
-        file_path = music_button.property("file_path")
-        music_button.clicked.connect(lambda checked=False, file_path=file_path: play_certain_music(file_path, media, track_label))
-        playlist_container.layout().addWidget(music_button)
+        song_widget = SongWidget(music[0], music[1], playlist_container.layout())
+        file_path = music[2]
+        song_widget.song_play_pause_button.clicked.connect(
+            # we need checked = False because Qt sends False when
+            # the button is clicked, and your lambda mistakenly treats 
+            # that False as the file path.
+            lambda checked=False, path=file_path: play_certain_music(path, media, track_label))
+        playlist_container.layout().addWidget(song_widget)
 
 # MAIN APPLICATION
 def main():
@@ -831,7 +882,7 @@ def main():
 
     """)
     add_music_button.clicked.connect(
-        lambda: add_music(playlist_container, media, track_label,playlist_container_label)
+        lambda: add_music(playlist_container, media, track_label)
     )
 
     library_buttons_layout = QHBoxLayout()
